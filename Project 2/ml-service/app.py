@@ -62,9 +62,13 @@ def on_message(client, userdata, msg):
         result = classify(window)
 
         filtered = filter_result(result)
+        print("[ML RAW]", filtered)
 
-        client.publish(OUTPUT_TOPIC, json.dumps(filtered))
-        print("[ML]", filtered)
+        if (
+            filtered["movement"] > 0.90 or
+            filtered["violent_movement"] > 0.90
+        ):
+            client.publish(OUTPUT_TOPIC, json.dumps(filtered))
 
 
 client.on_message = on_message

@@ -12,8 +12,15 @@ BLECharacteristic sensorChar(
   256
 );
 
+BLECharacteristic commandChar(
+  "2A57",
+  BLEWrite,
+  64
+);
+
 #define BLUE_LED LEDB
 #define RED_LED LEDR
+#define MOVEMENT_LED LEDG
 #define BUTTON_PIN A0
 #define DATA_COLLECTION_FREQUENCY 20
 
@@ -29,6 +36,34 @@ static signed short sampleBuffer[2048];
 
 bool monitoringActive = false;
 bool dataCollecting = false;
+volatile int commandState = 0;
+
+void onCommandWritten(BLEDevice central, BLECharacteristic characteristic) {
+
+    const uint8_t* data = characteristic.value();
+    int len = characteristic.valueLength();
+
+    String cmd = "";
+
+    for (int i = 0; i < len; i++) {
+        cmd += (char)data[i];
+    }
+
+    cmd.trim();
+
+    if (cmd == "movement") {
+        commandState = 1;
+        Serial.println(cmd);
+        digitalWrite(MOVEMENT_LED, LOW);
+    }
+    else if (cmd == "violent_movement") {
+        commandState = 2;
+        Serial.println(cmd);
+        digitalWrite(MOVEMENT_LED, LOW);
+    }
+    delay(100);
+    digitalWrite(MOVEMENT_LED, HIGH);
+}
 
 static void pdm_data_ready_inference_callback(void)
 {
@@ -201,7 +236,10 @@ void setup()
     BLE.setAdvertisedService(sensorService);
 
     sensorService.addCharacteristic(sensorChar);
+    sensorService.addCharacteristic(commandChar);
     BLE.addService(sensorService);
+
+    commandChar.setEventHandler(BLEWritten, onCommandWritten);
 
     sensorChar.writeValue("INIT");
 

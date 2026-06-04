@@ -2,27 +2,98 @@ import asyncio
 import os
 import json
 from datetime import datetime, timezone
+
 import paho.mqtt.client as mqtt
 from bleak import BleakClient, BleakScanner
+import time
 
-# CONFIG
+last_send_time = 0
+SEND_INTERVAL = 0.2
+
+# ================= CONFIG =================
+
 MQTT_HOST = os.getenv("MQTT_HOST", "127.0.0.1")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
-MQTT_TOPIC = os.getenv("MQTT_TOPIC", "sensors/data")
+
+SENSOR_TOPIC = os.getenv("MQTT_TOPIC", "sensors/data")
+ALERT_TOPIC = os.getenv("ALERT_TOPIC", "model/alerts")
 
 DEVICE_NAME = "Nano33-Sensors"
-CHAR_UUID = "2A56"
-# MQTT
+
+# BLE UUIDs
+NOTIFY_UUID = "2A56"
+WRITE_UUID = "2A57"
+
+# ================= GLOBALS =================
+
+ble_client = None
+event_loop = None
+
+# ================= MQTT =================
+
 client = mqtt.Client()
+
+
+def on_mqtt_message(client_mqtt, userdata, msg):
+
+    global ble_client
+    global event_loop
+    global last_send_time
+
+    try:
+        payload = json.loads(msg.payload.decode())
+
+        print("[ALERT RECEIVED]", payload)
+        movement = payload.get("movement", 0)
+        violent = payload.get("violent_movement", 0)
+
+        if ble_client and ble_client.is_connected:
+            now = time.time()
+
+            if now - last_send_time < SEND_INTERVAL:
+                return
+            
+            print("[BLE] Sending LED_ON command...")
+            if violent > movement:
+                command = "violent_movement"
+            else:
+                command = "movement"
+
+            last_send_time = now
+
+            asyncio.run_coroutine_threadsafe(
+                ble_client.write_gatt_char(
+                    WRITE_UUID,
+                    command.encode("utf-8")
+                ),
+                event_loop
+            )
+
+        else:
+            print("[BLE] No connected BLE client")
+
+    except Exception as e:
+        print("[MQTT ALERT ERROR]", e)
+
+
+client.on_message = on_mqtt_message
+
 client.connect(MQTT_HOST, MQTT_PORT, 60)
+
+# slusaj ML alerts
+client.subscribe(ALERT_TOPIC)
+
 client.loop_start()
 
-# PARSER (string -> dict)
+# ================= PARSER =================
+
+
 def parse_payload(data: str):
     try:
         parts = data.split(",")
 
         result = {}
+
         for p in parts:
             if ":" in p:
                 k, v = p.split(":")
@@ -36,66 +107,117 @@ def parse_payload(data: str):
                 pass
 
         return result
-    except:
+
+    except Exception as e:
+        print("[PARSE ERROR]", e)
         return None
 
-# BLE HANDLER
+
+# ================= BLE HANDLER =================
+
+
 async def handle_device(device):
+
+    global ble_client
+
     print(f"[BLE] Connecting to {device.name} ...")
 
     try:
         async with BleakClient(device) as client_ble:
+
+            ble_client = client_ble
+
             print("[BLE] Connected!")
 
+            # ===== NOTIFICATION CALLBACK =====
+
             def callback(sender, data):
+
                 try:
                     text = data.decode("utf-8").strip()
+
                     print("[BLE RAW]", text)
 
                     parsed = parse_payload(text)
+
                     if parsed:
-                        parsed["ReceivedAt"] = datetime.now(timezone.utc).isoformat()
+
+                        parsed["ReceivedAt"] = datetime.now(
+                            timezone.utc
+                        ).isoformat()
 
                         payload = json.dumps(parsed)
 
-                        client.publish(MQTT_TOPIC, payload)
+                        client.publish(SENSOR_TOPIC, payload)
+
                         print("[MQTT] sent:", payload)
 
                 except Exception as e:
-                    print("Parse error:", e)
+                    print("[BLE CALLBACK ERROR]", e)
 
-            await client_ble.start_notify(CHAR_UUID, callback)
+            # subscribe notifications
+            await client_ble.start_notify(
+                NOTIFY_UUID,
+                callback
+            )
 
+            # keep connection alive
             while client_ble.is_connected:
                 await asyncio.sleep(0.5)
 
             print(f"[BLE] Device {device.name} disconnected.")
 
     except Exception as e:
-        print("[BLE] connection error:", e)
+        print("[BLE CONNECTION ERROR]", e)
 
-# SCAN LOOP
+    finally:
+        ble_client = None
+
+
+# ================= SCAN LOOP =================
+
+
 async def run():
+
     print("[BLE] Scanning...")
 
     while True:
-        devices = await BleakScanner.discover()
 
-        target = None
-        for d in devices:
-            if d.name == DEVICE_NAME:
-                target = d
-                break
+        try:
+            devices = await BleakScanner.discover()
 
-        if target:
-            try:
+            target = None
+
+            for d in devices:
+
+                if d.name == DEVICE_NAME:
+                    target = d
+                    break
+
+            if target:
                 await handle_device(target)
-            except Exception as e:
-                print("[BLE] disconnected:", e)
+
+            else:
+                print("[BLE] Device not found")
+
+        except Exception as e:
+            print("[SCAN ERROR]", e)
 
         await asyncio.sleep(3)
 
 
-if __name__ == "__main__":
+# ================= MAIN =================
+
+async def main():
+
+    global event_loop
+
+    event_loop = asyncio.get_running_loop()
+
     print("[APP STARTED]")
-    asyncio.run(run())
+
+    await run()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
