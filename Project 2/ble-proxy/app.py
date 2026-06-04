@@ -3,8 +3,8 @@ import os
 import json
 from datetime import datetime, timezone
 
-import paho.mqtt.client as mqtt
-from bleak import BleakClient, BleakScanner
+import paho.mqtt.client as mqtt # type: ignore
+from bleak import BleakClient, BleakScanner # type: ignore
 import time
 
 last_send_time = 0
