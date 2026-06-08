@@ -8,7 +8,7 @@ from bleak import BleakClient, BleakScanner # type: ignore
 import time
 
 last_send_time = 0
-SEND_INTERVAL = 0.2
+SEND_INTERVAL = 2.0
 
 # ================= CONFIG =================
 
@@ -17,6 +17,7 @@ MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 
 SENSOR_TOPIC = os.getenv("MQTT_TOPIC", "sensors/data")
 ALERT_TOPIC = os.getenv("ALERT_TOPIC", "model/alerts")
+ACTION_TOPIC = os.getenv("ACTION_TOPIC", "action/user")
 
 DEVICE_NAME = "Nano33-Sensors"
 
@@ -32,7 +33,19 @@ event_loop = None
 # ================= MQTT =================
 
 client = mqtt.Client()
+skip_action = False
 
+def on_user_action(client_mqtt, userdata, msg):
+    global skip_action
+
+    try:
+        payload_raw = msg.payload.decode().strip()
+        payload = json.loads(payload_raw)
+        enabled = payload.get("enabled")
+        skip_action = bool(enabled)
+
+    except Exception as e:
+        print("[USER ACTION ERROR]", e)
 
 def on_mqtt_message(client_mqtt, userdata, msg):
 
@@ -49,6 +62,9 @@ def on_mqtt_message(client_mqtt, userdata, msg):
 
         if ble_client and ble_client.is_connected:
             now = time.time()
+
+            if skip_action:
+                return
 
             if now - last_send_time < SEND_INTERVAL:
                 return
@@ -77,11 +93,13 @@ def on_mqtt_message(client_mqtt, userdata, msg):
 
 
 client.on_message = on_mqtt_message
+client.message_callback_add(ACTION_TOPIC, on_user_action)
 
 client.connect(MQTT_HOST, MQTT_PORT, 60)
 
-# slusaj ML alerts
 client.subscribe(ALERT_TOPIC)
+
+client.subscribe(ACTION_TOPIC)
 
 client.loop_start()
 
@@ -136,7 +154,7 @@ async def handle_device(device):
                 try:
                     text = data.decode("utf-8").strip()
 
-                    print("[BLE RAW]", text)
+                    #print("[BLE RAW]", text)
 
                     parsed = parse_payload(text)
 
@@ -150,7 +168,7 @@ async def handle_device(device):
 
                         client.publish(SENSOR_TOPIC, payload)
 
-                        print("[MQTT] sent:", payload)
+                        #print("[MQTT] sent:", payload)
 
                 except Exception as e:
                     print("[BLE CALLBACK ERROR]", e)

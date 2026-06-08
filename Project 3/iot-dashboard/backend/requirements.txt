@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+websockets
+paho-mqtt
+influxdb-client
+python-dotenv

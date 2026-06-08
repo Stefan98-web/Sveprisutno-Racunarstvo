@@ -209,7 +209,7 @@ void sendOverBT(){
     sensorChar.writeValue(buffer);
 
     // ---------- DEBUG ----------
-    Serial.println(buffer);
+    //Serial.println(buffer);
 }
 
 void setup()

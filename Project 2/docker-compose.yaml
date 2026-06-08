@@ -1,5 +1,31 @@
 services:
 
+  backend:
+    build: "../Project 3/iot-dashboard/backend"
+    container_name: backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MQTT_TOPIC: model/alerts
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_TOKEN: a-ymorBdAGySnaqdgNTz1sMhOb0SKNeF9vc4ZkcsGjlNvsP-kwKLG5dpbC6On2fcmXLKtXC2XcboCSjAtsp7Fg==
+      INFLUX_ORG: iot
+      INFLUX_BUCKET: sensors
+    depends_on:
+      - influxdb
+      - mosquitto
+
+  frontend:
+    build: "../Project 3/iot-dashboard/frontend"
+    container_name: frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
   # MQTT BROKER
   mosquitto:
     image: eclipse-mosquitto:2
@@ -61,6 +87,7 @@ services:
       MQTT_HOST: "127.0.0.1"
       MQTT_PORT: 1883
       MQTT_TOPIC: sensors/data
+      ACTION_TOPIC: action/user
       DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/dbus/system_bus_socket
       PYTHONUNBUFFERED: 1
 
