@@ -1,9 +1,9 @@
-from fastapi import FastAPI, WebSocket, Request
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, WebSocket, Request # type: ignore
+from fastapi.middleware.cors import CORSMiddleware # type: ignore
 from app.mqtt_listener import MQTTBridge
 from app.influx import get_latest_sensor_data
 import asyncio
-import paho.mqtt.client as mqtt
+import paho.mqtt.client as mqtt # type: ignore
 import os
 import json
 

@@ -1,5 +1,5 @@
 import asyncio
-import paho.mqtt.client as mqtt
+import paho.mqtt.client as mqtt # type: ignore
 import os
 
 

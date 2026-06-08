@@ -1,4 +1,4 @@
-from influxdb_client import InfluxDBClient
+from influxdb_client import InfluxDBClient # type: ignore
 import os
 
 client = InfluxDBClient(
