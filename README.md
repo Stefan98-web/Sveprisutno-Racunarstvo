@@ -44,12 +44,12 @@ Postavke zadataka su u PDF fajlovima u svakom folderu.
 ```
 
 ### Tok podataka
-1. Arduino neprekidno sluša mikrofon i klasifikuje glasovne komande (Edge Impulse model).
+1. Arduino neprekidno sluša mikrofon i kontinualno klasifikuje glasovne komande (Edge Impulse model).
 2. Komanda **`begin_data_acquisition`** pokreće slanje podataka sa senzora (blizina, akcelerometar, žiroskop, taster) preko BLE-a.
 3. **ble-proxy** prima BLE notifikacije, parsira ih i objavljuje kao JSON na `sensors/data`.
 4. **influx-writer** upisuje podatke u InfluxDB (measurement `sensor_data`), a **Grafana** ih prikazuje.
 5. **ml-service** pravi klizni prozor od 40 očitavanja (accel + gyro), šalje ga Edge Impulse inference serveru i, ako je `movement` ili `violent_movement` > 0.90, objavljuje alarm na `model/alerts`.
-6. **ble-proxy** na alarm šalje komandu nazad Arduinu → zelena LED blinkne (aktuator).
+6. **ble-proxy** na alarm šalje komandu nazad Arduinu → zelena LED blinkne: 1x za `movement`, 3x za `violent_movement` (aktuator).
 7. **backend** prosleđuje alarme dashboardu preko WebSocket-a i servira poslednje vrednosti senzora iz InfluxDB-a.
 8. U dashboardu korisnik može da isključi/uključi reakciju LED-a na pokret (`action/user`).
 
@@ -57,11 +57,16 @@ Postavke zadataka su u PDF fajlovima u svakom folderu.
 
 | Komanda | Efekat |
 |---|---|
-| `monitor` | Uključuje režim nadgledanja (crvena + plava LED) |
-| `silence` | Pozadinska tišina / gasi režim nadgledanja |
-| `begin_data_acquisition` | Pokreće slanje podataka sa senzora preko BLE-a |
+| `monitor` | Uključuje režim nadgledanja: crvena LED, lokalno praćenje senzora blizine |
+| `begin_data_acquisition` | Pokreće slanje podataka sa senzora preko BLE-a (~20 Hz) |
+| `silence` | Gasi režim nadgledanja i zaustavlja slanje podataka |
 
-Plava LED dodatno svetli kada senzor blizine detektuje objekat (vrednost < 100).
+Model ima i pozadinsku klasu `noise`, koja se ignoriše. Klasifikacija je kontinualna (Edge Impulse `run_classifier_continuous`): mikrofon snima bez prekida, a model se izvršava 4 puta u sekundi nad poslednjim prozorom zvuka, pa komanda može da se izgovori u bilo kom trenutku.
+
+**Aktuatori (RGB LED):**
+- crvena – režim nadgledanja je uključen
+- plava – događaj: dok su senzori aktivni (`monitor` ili `begin_data_acquisition`), objekat je blizu senzora (blizina < 100)
+- zelena – ML alarm sa Raspberry Pi-ja: 1 blink za `movement`, 3 blinka za `violent_movement`
 
 ## MQTT teme
 
@@ -78,7 +83,7 @@ Servis `180C`, uređaj se oglašava kao **`Nano33-Sensors`**.
 | Karakteristika | Tip | Sadržaj |
 |---|---|---|
 | `2A56` | Notify (Arduino → RPi) | `Proximity:<int>,AccelX:<f>,AccelY:<f>,AccelZ:<f>,GyroX:<f>,GyroY:<f>,GyroZ:<f>,Button:<0/1>,CreatedAt:<ms>` |
-| `2A57` | Write (RPi → Arduino) | `movement` ili `violent_movement` – blinkne zelena LED |
+| `2A57` | Write (RPi → Arduino) | `movement` (zelena LED 1 blink) ili `violent_movement` (3 blinka) |
 
 ## Pokretanje
 
