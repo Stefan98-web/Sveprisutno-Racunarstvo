@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 
-// Backend je na istom hostu kao i frontend (RPi), port 8000.
-// Moze se pregaziti sa VITE_API_HOST ako backend radi negde drugde.
+// The backend runs on the same host as the frontend (RPi), port 8000.
+// Override with VITE_API_HOST if the backend runs elsewhere.
 const API_HOST = import.meta.env.VITE_API_HOST || window.location.hostname;
 const API_URL = `http://${API_HOST}:8000`;
 const WS_URL = `ws://${API_HOST}:8000/ws`;
@@ -27,7 +27,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  // WebSocket sa automatskim ponovnim povezivanjem (npr. posle restarta backend-a)
+  // WebSocket with automatic reconnect (e.g. after a backend restart)
   useEffect(() => {
     let ws;
     let retryTimer;
@@ -97,7 +97,7 @@ export default function App() {
           : "LED motion detection is now ENABLED. The system will react to movement events.",
       });
     } catch (e) {
-      setStopLed(!newState); // vrati prethodno stanje, komanda nije stigla
+      setStopLed(!newState); // revert to the previous state, the command did not go through
       setPopup({
         type: "error",
         title: "Action failed",

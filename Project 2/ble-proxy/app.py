@@ -100,7 +100,7 @@ def _log_ble_write_error(future):
 
 
 def on_mqtt_connect(client_mqtt, userdata, flags, rc):
-    # pretplata u on_connect -> obnavlja se posle svakog reconnect-a
+    # subscribe in on_connect -> renewed after every reconnect
     print(f"[MQTT] connected (rc={rc})")
     client_mqtt.subscribe(ALERT_TOPIC)
     client_mqtt.subscribe(ACTION_TOPIC)
@@ -111,7 +111,7 @@ client.on_message = on_mqtt_message
 client.message_callback_add(ACTION_TOPIC, on_user_action)
 
 client.reconnect_delay_set(min_delay=1, max_delay=30)
-# connect_async + loop_start: ne pada ako broker jos nije gore, sam se reconnect-uje
+# connect_async + loop_start: does not crash if the broker is not up yet, reconnects on its own
 client.connect_async(MQTT_HOST, MQTT_PORT, 60)
 client.loop_start()
 

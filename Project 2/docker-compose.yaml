@@ -1,10 +1,10 @@
-# Pokretanje:  cp .env.example .env   (popuniti vrednosti)
+# Usage:  cp .env.example .env   (fill in the values)
 #              docker compose up -d --build
-# Sve tajne (tokeni, lozinke) se citaju iz .env fajla koji NIJE u git-u.
+# All secrets (tokens, passwords) are read from the .env file, which is NOT in git.
 
 services:
 
-  # ================= DASHBOARD (Projekat 3) =================
+  # ================= DASHBOARD (Project 3) =================
   backend:
     build: "../Project 3/iot-dashboard/backend"
     container_name: backend
@@ -57,7 +57,7 @@ services:
     volumes:
       - influx_data:/var/lib/influxdb2
     environment:
-      # INIT_* vrednosti se koriste samo pri PRVOM pokretanju (prazan volume)
+      # INIT_* values are only used on the FIRST start (empty volume)
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER}
       DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD}
@@ -79,7 +79,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
-      # koriste se u provisioning/datasources/influxdb.yaml
+      # used by provisioning/datasources/influxdb.yaml
       INFLUX_TOKEN: ${INFLUX_TOKEN}
       INFLUX_ORG: ${INFLUX_ORG}
       INFLUX_BUCKET: ${INFLUX_BUCKET}
@@ -124,7 +124,7 @@ services:
       INFLUX_ORG: ${INFLUX_ORG}
       INFLUX_BUCKET: ${INFLUX_BUCKET}
 
-  # ================= ML SERVIS =================
+  # ================= ML SERVICE =================
   ml-service:
     build: ./ml-service
     container_name: ml-service
@@ -142,7 +142,7 @@ services:
     volumes:
       - ./ml-service:/app
 
-  # Edge Impulse inference server (izvrsava model za klasifikaciju pokreta)
+  # Edge Impulse inference server (runs the motion classification model)
   edge-impulse:
     image: public.ecr.aws/g7a8t7v6/inference-container:v1.93.3
     container_name: edge-impulse

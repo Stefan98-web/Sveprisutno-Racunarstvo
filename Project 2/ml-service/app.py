@@ -20,24 +20,24 @@ client = mqtt.Client()
 
 
 def classify(window):
-    """Salje prozor Edge Impulse inference serveru. Vraca None ako nije uspelo."""
+    """Sends the window to the Edge Impulse inference server. Returns None on failure."""
     payload = {"features": window.flatten().tolist()}
 
     try:
         r = requests.post(EI_URL, json=payload, timeout=5)
     except requests.RequestException as e:
-        print("[ML] inference server nedostupan:", e)
+        print("[ML] inference server unavailable:", e)
         return None
 
     if r.status_code != 200:
-        print("[ML] inference greska:", r.status_code, r.text)
+        print("[ML] inference error:", r.status_code, r.text)
         return None
 
     return r.json()
 
 
 def filter_result(result):
-    """Izdvaja verovatnoce klasa. Vraca None ako odgovor nema ocekivani oblik."""
+    """Extracts class probabilities. Returns None if the response has an unexpected shape."""
     try:
         classes = result["result"]["classification"]
 
@@ -48,7 +48,7 @@ def filter_result(result):
         }
 
     except (KeyError, TypeError, ValueError) as e:
-        print("[ML] neocekivan odgovor modela:", e, result)
+        print("[ML] unexpected model response:", e, result)
         return None
 
 
@@ -58,7 +58,7 @@ def on_connect(client, userdata, flags, rc):
 
 
 def on_message(client, userdata, msg):
-    # izuzetak u callback-u ne sme da obori servis
+    # an exception in the callback must not crash the service
     try:
         data = json.loads(msg.payload.decode())
 
@@ -71,7 +71,7 @@ def on_message(client, userdata, msg):
             float(data["GyroZ"]),
         ]
     except (ValueError, KeyError, TypeError) as e:
-        print("[ML] los ulazni podatak:", e)
+        print("[ML] bad input data:", e)
         return
 
     buffer.append(features)

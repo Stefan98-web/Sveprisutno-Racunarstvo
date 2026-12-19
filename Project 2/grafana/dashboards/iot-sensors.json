@@ -1,6 +1,6 @@
 {
   "uid": "iot-sensors",
-  "title": "IoT senzori (Nano 33 BLE Sense)",
+  "title": "IoT sensors (Nano 33 BLE Sense)",
   "schemaVersion": 39,
   "version": 1,
   "refresh": "5s",
@@ -14,7 +14,7 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "Akcelerometar (g)",
+      "title": "Accelerometer (g)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb-sensors"
@@ -50,7 +50,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Ziroskop (deg/s)",
+      "title": "Gyroscope (deg/s)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb-sensors"
@@ -86,7 +86,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Blizina",
+      "title": "Proximity",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb-sensors"
@@ -122,7 +122,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Taster",
+      "title": "Button",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb-sensors"

@@ -4,7 +4,7 @@ import os
 
 
 class MQTTBridge:
-    """Prosledjuje MQTT poruke (ML alarme) svim povezanim WebSocket klijentima."""
+    """Forwards MQTT messages (ML alerts) to all connected WebSocket clients."""
 
     def __init__(
         self,
@@ -31,7 +31,7 @@ class MQTTBridge:
     # ================= INTERNAL =================
 
     def _make_cleanup(self, ws):
-        # klijent kome slanje ne uspe (zatvorena veza) izbacuje se iz skupa
+        # a client whose send fails (closed connection) is removed from the set
         def _done(future):
             if future.exception() is not None:
                 self.ws_clients.discard(ws)
@@ -51,7 +51,7 @@ class MQTTBridge:
     # ================= MQTT CALLBACKS =================
 
     def on_connect(self, client, userdata, flags, rc):
-        # pretplata u on_connect -> obnavlja se posle svakog reconnect-a
+        # subscribe in on_connect -> renewed after every reconnect
         print(f"[MQTT] connected (rc={rc}), subscribing to {self.topic}")
         client.subscribe(self.topic)
 
@@ -67,7 +67,7 @@ class MQTTBridge:
         self.client.on_message = self.on_message
 
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
-        # connect_async: backend se podize i ako broker jos nije spreman
+        # connect_async: the backend starts even if the broker is not ready yet
         self.client.connect_async(self.host, self.port, 60)
 
         self.client.loop_start()

@@ -1,23 +1,23 @@
 /*
  * Projekat 1 - Arduino Nano 33 BLE Sense
- * Glasovne komande (Edge Impulse, kontinualna klasifikacija) + senzori + BLE
+ * Voice commands (Edge Impulse, continuous classification) + sensors + BLE
  *
- * Glasovne komande:
- *   monitor                -> rezim nadgledanja: crvena LED, lokalno pracenje blizine
- *   begin_data_acquisition -> slanje senzorskih podataka preko BLE-a (~20 Hz)
- *   silence                -> gasi nadgledanje i slanje podataka
- *   noise                  -> pozadinska klasa, ignorise se
+ * Voice commands:
+ *   monitor                -> monitoring mode: red LED, local proximity monitoring
+ *   begin_data_acquisition -> stream sensor data over BLE (~20 Hz)
+ *   silence                -> stops monitoring and data streaming
+ *   noise                  -> background class, ignored
  *
- * Dogadjaj (dok je senzor aktivan): blizina < PROXIMITY_THRESHOLD -> plava LED
+ * Event (while sensors are active): proximity < PROXIMITY_THRESHOLD -> blue LED
  *
- * BLE servis 180C ("Nano33-Sensors"):
+ * BLE service 180C ("Nano33-Sensors"):
  *   2A56 notify : "Proximity:..,AccelX:..,AccelY:..,AccelZ:..,GyroX:..,GyroY:..,GyroZ:..,Button:..,CreatedAt:.."
- *   2A57 write  : "movement" (zelena LED blinkne 1x) / "violent_movement" (3x)
+ *   2A57 write  : "movement" (green LED blinks once) / "violent_movement" (3 times)
  */
 
-// Kontinualna klasifikacija: prozor modela se deli na delove (slice-ove) i model se
-// izvrsava posle svakog dela nad poslednjim prozorom zvuka -> mikrofon nikad ne prestaje
-// da snima. Ako se na Serial-u pojavi "buffer overrun", smanjiti na 3.
+// Continuous classification: the model window is split into slices and the model runs
+// after every slice over the most recent window of audio -> the microphone never stops
+// recording. If "buffer overrun" appears on Serial, reduce this to 3.
 #define EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW 4
 #define EIDSP_QUANTIZE_FILTERBANK 0
 
@@ -27,21 +27,21 @@
 #include <Arduino_APDS9960.h>
 #include <Arduino_LSM9DS1.h>
 
-// ================= KONFIGURACIJA =================
+// ================= CONFIGURATION =================
 
-#define RED_LED    LEDR   // rezim nadgledanja
-#define GREEN_LED  LEDG   // ML alarm sa Raspberry Pi-ja
-#define BLUE_LED   LEDB   // dogadjaj: objekat blizu senzora
+#define RED_LED    LEDR   // monitoring mode
+#define GREEN_LED  LEDG   // ML alert from the Raspberry Pi
+#define BLUE_LED   LEDB   // event: object close to the sensor
 #define BUTTON_PIN A0
 
-// Minimalna (usrednjena) sigurnost da bi se komanda prihvatila. Rezultati se usrednjavaju
-// kroz nekoliko delova prozora, pa je prag nizi nego kod klasifikacije celog prozora.
+// Minimum (averaged) confidence for a command to be accepted. Results are averaged over
+// several slices, so the threshold is lower than for whole-window classification.
 static const float    COMMAND_THRESHOLD   = 0.70f;
-static const uint32_t SENSOR_INTERVAL_MS  = 50;    // ocitavanje/slanje senzora, ~20 Hz
-static const int      PROXIMITY_THRESHOLD = 100;   // APDS9960: 0 = blizu, 255 = daleko
+static const uint32_t SENSOR_INTERVAL_MS  = 50;    // sensor read/send interval, ~20 Hz
+static const int      PROXIMITY_THRESHOLD = 100;   // APDS9960: 0 = close, 255 = far
 static const uint32_t BLINK_MS            = 120;
 
-// RGB LED na Nano 33 BLE je active-low
+// The RGB LED on the Nano 33 BLE is active-low
 static inline void ledOn(int pin)  { digitalWrite(pin, LOW); }
 static inline void ledOff(int pin) { digitalWrite(pin, HIGH); }
 
@@ -51,7 +51,7 @@ BLEService sensorService("180C");
 BLECharacteristic sensorChar("2A56", BLENotify, 256);
 BLECharacteristic commandChar("2A57", BLEWrite, 64);
 
-// ================= STANJE =================
+// ================= STATE =================
 
 bool monitoringActive = false;   // "monitor"
 bool dataCollecting   = false;   // "begin_data_acquisition"
@@ -61,12 +61,12 @@ float ax = 0, ay = 0, az = 0;
 float gx = 0, gy = 0, gz = 0;
 uint32_t lastSensorAt = 0;
 
-// neblokirajuce blinkanje zelene LED
-int greenToggles = 0;            // preostali broj promena stanja (2 po blinku)
+// non-blocking green LED blinking
+int greenToggles = 0;            // remaining state toggles (2 per blink)
 bool greenIsOn = false;
 uint32_t nextGreenToggleAt = 0;
 
-// ================= MIKROFON (dvostruki bafer) =================
+// ================= MICROPHONE (double buffer) =================
 
 typedef struct {
     signed short *buffers[2];
@@ -88,7 +88,7 @@ static void pdm_data_ready_inference_callback(void)
 
     if (!record_ready) return;
 
-    // Puni jedan bafer dok model obradjuje drugi; kad se napuni, bafer se menja.
+    // Fill one buffer while the model processes the other; swap when full.
     for (int i = 0; i < bytesRead >> 1; i++) {
         inference.buffers[inference.buf_select][inference.buf_count++] = sampleBuffer[i];
 
@@ -125,12 +125,12 @@ static bool microphone_inference_start(uint32_t n_samples)
 
 static int microphone_audio_signal_get_data(size_t offset, size_t length, float *out_ptr)
 {
-    // model cita bafer koji je upravo napunjen (ne onaj koji se trenutno puni)
+    // the model reads the buffer that was just filled (not the one being filled)
     numpy::int16_to_float(&inference.buffers[inference.buf_select ^ 1][offset], out_ptr, length);
     return 0;
 }
 
-// ================= SENZORI =================
+// ================= SENSORS =================
 
 void readSensors()
 {
@@ -155,7 +155,7 @@ void sendOverBT()
     sensorChar.writeValue(buffer);
 }
 
-// Dogadjaj iz okruzenja -> aktuator (plava LED)
+// Environment event -> actuator (blue LED)
 void updateProximityLed()
 {
     bool sensing = monitoringActive || dataCollecting;
@@ -166,7 +166,7 @@ void updateProximityLed()
         ledOff(BLUE_LED);
 }
 
-// ================= ZELENA LED (ML alarm) =================
+// ================= GREEN LED (ML alert) =================
 
 void startGreenBlink(int times)
 {
@@ -187,7 +187,7 @@ void updateGreenBlink()
     nextGreenToggleAt = millis() + BLINK_MS;
 }
 
-// Komanda sa Raspberry Pi-ja (ble-proxy). Samo postavlja blinkanje, bez delay-a.
+// Command from the Raspberry Pi (ble-proxy). Only schedules the blink, no delay().
 void onCommandWritten(BLEDevice central, BLECharacteristic characteristic)
 {
     String cmd = "";
@@ -202,10 +202,10 @@ void onCommandWritten(BLEDevice central, BLECharacteristic characteristic)
     else if (cmd == "violent_movement") startGreenBlink(3);
 }
 
-// ================= POZADINSKI POSLOVI =================
+// ================= BACKGROUND TASKS =================
 
-// Poziva se stalno dok se ceka sledeci deo zvuka: BLE, senzori i LED rade nezavisno
-// od klasifikacije zvuka.
+// Called continuously while waiting for the next audio slice: BLE, sensors and LEDs
+// run independently of audio classification.
 void serviceTasks()
 {
     BLE.poll();
@@ -222,20 +222,20 @@ void serviceTasks()
     if (dataCollecting) sendOverBT();
 }
 
-// ================= GLASOVNE KOMANDE =================
+// ================= VOICE COMMANDS =================
 
-// Komande menjaju stanje samo kad je promena stvarna, pa ponovljeno prepoznavanje iste
-// reci u uzastopnim delovima prozora nema efekta.
+// Commands only change state when the state actually changes, so recognising the same
+// word in consecutive slices has no effect.
 void handleCommand(const char *label)
 {
     if (strcmp(label, "monitor") == 0 && !monitoringActive) {
         monitoringActive = true;
         ledOn(RED_LED);
-        Serial.println(">> MONITOR: nadgledanje ukljuceno");
+        Serial.println(">> MONITOR: monitoring on");
     }
     else if (strcmp(label, "begin_data_acquisition") == 0 && !dataCollecting) {
         dataCollecting = true;
-        Serial.println(">> BEGIN DATA ACQUISITION: slanje preko BLE-a ukljuceno");
+        Serial.println(">> BEGIN DATA ACQUISITION: BLE streaming on");
     }
     else if (strcmp(label, "silence") == 0 && (monitoringActive || dataCollecting)) {
         monitoringActive = false;
@@ -243,7 +243,7 @@ void handleCommand(const char *label)
         proximity = -1;
         ledOff(RED_LED);
         ledOff(BLUE_LED);
-        Serial.println(">> SILENCE: nadgledanje i slanje iskljuceni");
+        Serial.println(">> SILENCE: monitoring and streaming off");
     }
 }
 
@@ -261,7 +261,7 @@ void runInference()
         return;
     }
 
-    // ispis jednom po celom prozoru modela (inace bi Serial bio zatrpan)
+    // print once per full model window (otherwise Serial gets flooded)
     if (++printCounter >= EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW) {
         printCounter = 0;
         for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
@@ -279,14 +279,14 @@ void runInference()
     }
 }
 
-// Ceka da se napuni sledeci deo zvuka; u medjuvremenu radi BLE i senzore.
+// Waits for the next audio slice; services BLE and sensors in the meantime.
 static bool microphone_inference_record(void)
 {
     bool ok = true;
 
     if (inference.buf_ready == 1) {
-        // model je sporiji od snimanja -> izgubljen je deo zvuka
-        ei_printf("ERR: buffer overrun, smanjiti EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW\n");
+        // the model is slower than recording -> part of the audio was lost
+        ei_printf("ERR: buffer overrun, reduce EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW\n");
         ok = false;
     }
 
@@ -313,7 +313,7 @@ void setup()
     ledOff(GREEN_LED);
     ledOff(BLUE_LED);
 
-    // 1) senzori
+    // 1) sensors
     if (!APDS.begin()) Serial.println("APDS9960 init failed");
     if (!IMU.begin())  Serial.println("IMU init failed");
 
@@ -331,14 +331,14 @@ void setup()
     sensorChar.writeValue("INIT");
     BLE.advertise();
 
-    // 3) model + mikrofon (poslednji, da se bafer ne prepuni tokom inicijalizacije)
+    // 3) model + microphone (last, so the buffer does not overflow during init)
     run_classifier_init();
     if (!microphone_inference_start(EI_CLASSIFIER_SLICE_SIZE)) {
         Serial.println("MIC init failed");
         while (1);
     }
 
-    Serial.println("Ready: recite 'monitor', 'begin data acquisition' ili 'silence'");
+    Serial.println("Ready: say 'monitor', 'begin data acquisition' or 'silence'");
 }
 
 void loop()

@@ -46,12 +46,12 @@ async def websocket_endpoint(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        # discard: klijent je mozda vec uklonjen pri neuspelom broadcast-u
+        # discard: the client may already have been removed after a failed broadcast
         clients.discard(ws)
 
 
-# obican `def` -> FastAPI ga izvrsava u threadpool-u, pa blokirajuci
-# Influx upit ne blokira event loop (i WebSocket broadcast)
+# plain `def` -> FastAPI runs it in a threadpool, so the blocking
+# Influx query does not block the event loop (or the WebSocket broadcast)
 @app.get("/sensors/latest")
 def latest_sensor_data():
     try:

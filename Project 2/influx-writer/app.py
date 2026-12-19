@@ -56,7 +56,7 @@ def write_to_influx(data: dict):
 
 # MQTT CALLBACKS
 def on_connect(client, userdata, flags, rc):
-    # pretplata u on_connect -> obnavlja se posle svakog reconnect-a
+    # subscribe in on_connect -> renewed after every reconnect
     print(f"[MQTT] connected (rc={rc}), subscribing to {MQTT_TOPIC}")
     client.subscribe(MQTT_TOPIC)
 
@@ -82,7 +82,7 @@ def main():
     client.on_connect = on_connect
     client.on_message = on_message
 
-    # connect_async + retry_first_connection: ne pada ako broker jos nije gore
+    # connect_async + retry_first_connection: does not crash if the broker is not up yet
     client.connect_async(MQTT_HOST, MQTT_PORT, 60)
 
     print("[INFO] Influx writer started")

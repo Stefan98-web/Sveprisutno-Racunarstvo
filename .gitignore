@@ -2,7 +2,7 @@
 .env.*
 !.env.example
 
-# Mosquitto runtime fajlovi
+# Mosquitto runtime files
 Project 2/mosquitto/log/
 Project 2/mosquitto/data/
 
@@ -11,5 +11,5 @@ node_modules/
 __pycache__/
 *.pyc
 
-# Office lock fajlovi
+# Office lock files
 ~$*
