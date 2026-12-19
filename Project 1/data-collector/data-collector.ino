@@ -210,6 +210,10 @@ void sendOverBT(){
 
     // ---------- DEBUG ----------
     //Serial.println(buffer);
+    if(proximity < 100)
+        digitalWrite(BLUE_LED, LOW);
+    else
+        digitalWrite(BLUE_LED, HIGH);
 }
 
 void setup()

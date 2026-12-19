@@ -1,20 +1,26 @@
+# Pokretanje:  cp .env.example .env   (popuniti vrednosti)
+#              docker compose up -d --build
+# Sve tajne (tokeni, lozinke) se citaju iz .env fajla koji NIJE u git-u.
+
 services:
 
+  # ================= DASHBOARD (Projekat 3) =================
   backend:
     build: "../Project 3/iot-dashboard/backend"
     container_name: backend
+    restart: unless-stopped
     ports:
       - "8000:8000"
-    env_file:
-      - .env
     environment:
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
       MQTT_TOPIC: model/alerts
+      ACTION_TOPIC: action/user
       INFLUX_URL: http://influxdb:8086
-      INFLUX_TOKEN: a-ymorBdAGySnaqdgNTz1sMhOb0SKNeF9vc4ZkcsGjlNvsP-kwKLG5dpbC6On2fcmXLKtXC2XcboCSjAtsp7Fg==
-      INFLUX_ORG: iot
-      INFLUX_BUCKET: sensors
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
+      PYTHONUNBUFFERED: 1
     depends_on:
       - influxdb
       - mosquitto
@@ -22,11 +28,13 @@ services:
   frontend:
     build: "../Project 3/iot-dashboard/frontend"
     container_name: frontend
+    restart: unless-stopped
     ports:
       - "5173:5173"
     depends_on:
       - backend
-  # MQTT BROKER
+
+  # ================= MQTT BROKER =================
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: mosquitto
@@ -39,7 +47,7 @@ services:
       - ./mosquitto/data:/mosquitto/data
       - ./mosquitto/log:/mosquitto/log
 
-  # INFLUXDB
+  # ================= INFLUXDB =================
   influxdb:
     image: influxdb:2
     container_name: influxdb
@@ -49,14 +57,15 @@ services:
     volumes:
       - influx_data:/var/lib/influxdb2
     environment:
+      # INIT_* vrednosti se koriste samo pri PRVOM pokretanju (prazan volume)
       DOCKER_INFLUXDB_INIT_MODE: setup
-      DOCKER_INFLUXDB_INIT_USERNAME: admin
-      DOCKER_INFLUXDB_INIT_PASSWORD: admin123
-      DOCKER_INFLUXDB_INIT_ORG: iot
-      DOCKER_INFLUXDB_INIT_BUCKET: sensors
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: mytoken
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN}
 
-  # GRAFANA
+  # ================= GRAFANA =================
   grafana:
     image: grafana/grafana:latest
     container_name: grafana
@@ -65,13 +74,19 @@ services:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      # koriste se u provisioning/datasources/influxdb.yaml
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
     depends_on:
       - influxdb
 
-  # BLE -> MQTT PROXY
+  # ================= BLE -> MQTT PROXY =================
   ble-proxy:
     build: ./ble-proxy
     container_name: ble-proxy
@@ -82,16 +97,17 @@ services:
     volumes:
       - /var/run/dbus:/var/run/dbus
       - /run/dbus:/run/dbus
-    network_mode: host  
+    network_mode: host
     environment:
       MQTT_HOST: "127.0.0.1"
       MQTT_PORT: 1883
       MQTT_TOPIC: sensors/data
+      ALERT_TOPIC: model/alerts
       ACTION_TOPIC: action/user
       DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/dbus/system_bus_socket
       PYTHONUNBUFFERED: 1
 
-  # MQTT -> INFLUX WRITER
+  # ================= MQTT -> INFLUX WRITER =================
   influx-writer:
     build: ./influx-writer
     container_name: influx-writer
@@ -104,10 +120,11 @@ services:
       MQTT_PORT: 1883
       MQTT_TOPIC: sensors/data
       INFLUX_URL: http://influxdb:8086
-      INFLUX_TOKEN: a-ymorBdAGySnaqdgNTz1sMhOb0SKNeF9vc4ZkcsGjlNvsP-kwKLG5dpbC6On2fcmXLKtXC2XcboCSjAtsp7Fg==
-      INFLUX_ORG: iot
-      INFLUX_BUCKET: sensors
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
 
+  # ================= ML SERVIS =================
   ml-service:
     build: ./ml-service
     container_name: ml-service
@@ -124,10 +141,12 @@ services:
       PYTHONUNBUFFERED: 1
     volumes:
       - ./ml-service:/app
-  
+
+  # Edge Impulse inference server (izvrsava model za klasifikaciju pokreta)
   edge-impulse:
     image: public.ecr.aws/g7a8t7v6/inference-container:v1.93.3
     container_name: edge-impulse
+    restart: unless-stopped
     ports:
       - "1337:1337"
     command: >
@@ -135,7 +154,6 @@ services:
       --run-http-server 1337
       --impulse-id 6
       --quantized
-    restart: unless-stopped
 
 volumes:
   influx_data:

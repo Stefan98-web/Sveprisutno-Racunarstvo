@@ -1,5 +1,6 @@
-from fastapi import FastAPI, WebSocket, Request # type: ignore
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request # type: ignore
 from fastapi.middleware.cors import CORSMiddleware # type: ignore
+from fastapi.responses import JSONResponse # type: ignore
 from app.mqtt_listener import MQTTBridge
 from app.influx import get_latest_sensor_data
 import asyncio
@@ -42,13 +43,22 @@ async def websocket_endpoint(ws: WebSocket):
     try:
         while True:
             await ws.receive_text()  # keep alive only
-    except:
-        clients.remove(ws)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        # discard: klijent je mozda vec uklonjen pri neuspelom broadcast-u
+        clients.discard(ws)
 
 
+# obican `def` -> FastAPI ga izvrsava u threadpool-u, pa blokirajuci
+# Influx upit ne blokira event loop (i WebSocket broadcast)
 @app.get("/sensors/latest")
-async def latest_sensor_data():
-    return get_latest_sensor_data()
+def latest_sensor_data():
+    try:
+        return get_latest_sensor_data()
+    except Exception as e:
+        print("[INFLUX ERROR]", e)
+        return JSONResponse(status_code=503, content={"error": "influxdb unavailable"})
 
 
 @app.post("/action")

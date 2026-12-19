@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from "react";
 
+// Backend je na istom hostu kao i frontend (RPi), port 8000.
+// Moze se pregaziti sa VITE_API_HOST ako backend radi negde drugde.
+const API_HOST = import.meta.env.VITE_API_HOST || window.location.hostname;
+const API_URL = `http://${API_HOST}:8000`;
+const WS_URL = `ws://${API_HOST}:8000/ws`;
+
 export default function App() {
   const [alert, setAlert] = useState(null);
   const [sensorData, setSensorData] = useState({});
@@ -21,21 +27,39 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
+  // WebSocket sa automatskim ponovnim povezivanjem (npr. posle restarta backend-a)
   useEffect(() => {
-    const ws = new WebSocket("ws://172.20.10.3:8000/ws");
+    let ws;
+    let retryTimer;
+    let closedByUs = false;
 
-    ws.onmessage = (event) => {
-      setAlert(event.data);
-      setLastAlertTime(Date.now());
+    const connect = () => {
+      ws = new WebSocket(WS_URL);
+
+      ws.onmessage = (event) => {
+        setAlert(event.data);
+        setLastAlertTime(Date.now());
+      };
+
+      ws.onclose = () => {
+        if (!closedByUs) retryTimer = setTimeout(connect, 2000);
+      };
     };
 
-    return () => ws.close();
+    connect();
+
+    return () => {
+      closedByUs = true;
+      clearTimeout(retryTimer);
+      ws.close();
+    };
   }, []);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await fetch("http://172.20.10.3:8000/sensors/latest");
+        const res = await fetch(`${API_URL}/sensors/latest`);
+        if (!res.ok) return;
         const data = await res.json();
         setSensorData(data);
       } catch (e) {
@@ -53,7 +77,7 @@ export default function App() {
     setStopLed(newState);
 
     try {
-      await fetch("http://172.20.10.3:8000/action", {
+      const res = await fetch(`${API_URL}/action`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -63,6 +87,8 @@ export default function App() {
         }),
       });
 
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
       setPopup({
         type: "success",
         title: "Action sent successfully",
@@ -71,6 +97,7 @@ export default function App() {
           : "LED motion detection is now ENABLED. The system will react to movement events.",
       });
     } catch (e) {
+      setStopLed(!newState); // vrati prethodno stanje, komanda nije stigla
       setPopup({
         type: "error",
         title: "Action failed",

@@ -1,5 +1,7 @@
 import os
 import json
+from datetime import datetime
+
 import paho.mqtt.client as mqtt
 from influxdb_client import InfluxDBClient, Point, WritePrecision
 
@@ -22,6 +24,7 @@ influx = InfluxDBClient(
 
 write_api = influx.write_api()
 
+
 def write_to_influx(data: dict):
 
     point = Point("sensor_data")
@@ -41,18 +44,23 @@ def write_to_influx(data: dict):
 
     if "ReceivedAt" in data:
         try:
-            from datetime import datetime
             ts = datetime.fromisoformat(data["ReceivedAt"])
             point.time(ts, WritePrecision.MS)
-        except:
+        except ValueError:
             pass
-        
+
     write_api.write(bucket=INFLUX_BUCKET, org=INFLUX_ORG, record=point)
 
     print("[INFLUX] written point")
 
 
-# MQTT CALLBACK
+# MQTT CALLBACKS
+def on_connect(client, userdata, flags, rc):
+    # pretplata u on_connect -> obnavlja se posle svakog reconnect-a
+    print(f"[MQTT] connected (rc={rc}), subscribing to {MQTT_TOPIC}")
+    client.subscribe(MQTT_TOPIC)
+
+
 def on_message(client, userdata, msg):
     try:
         payload = msg.payload.decode("utf-8")
@@ -68,16 +76,17 @@ def on_message(client, userdata, msg):
 
 def main():
     client = mqtt.Client()
-    
-    client.reconnect_delay_set(min_delay=1, max_delay=30)
-    
-    client.on_message = on_message
-    client.connect(MQTT_HOST, MQTT_PORT, 60)
 
-    client.subscribe(MQTT_TOPIC)
+    client.reconnect_delay_set(min_delay=1, max_delay=30)
+
+    client.on_connect = on_connect
+    client.on_message = on_message
+
+    # connect_async + retry_first_connection: ne pada ako broker jos nije gore
+    client.connect_async(MQTT_HOST, MQTT_PORT, 60)
 
     print("[INFO] Influx writer started")
-    client.loop_forever()
+    client.loop_forever(retry_first_connection=True)
 
 
 if __name__ == "__main__":

@@ -77,13 +77,14 @@ def on_mqtt_message(client_mqtt, userdata, msg):
 
             last_send_time = now
 
-            asyncio.run_coroutine_threadsafe(
+            future = asyncio.run_coroutine_threadsafe(
                 ble_client.write_gatt_char(
                     WRITE_UUID,
                     command.encode("utf-8")
                 ),
                 event_loop
             )
+            future.add_done_callback(_log_ble_write_error)
 
         else:
             print("[BLE] No connected BLE client")
@@ -92,15 +93,26 @@ def on_mqtt_message(client_mqtt, userdata, msg):
         print("[MQTT ALERT ERROR]", e)
 
 
+def _log_ble_write_error(future):
+    exc = future.exception()
+    if exc:
+        print("[BLE WRITE ERROR]", exc)
+
+
+def on_mqtt_connect(client_mqtt, userdata, flags, rc):
+    # pretplata u on_connect -> obnavlja se posle svakog reconnect-a
+    print(f"[MQTT] connected (rc={rc})")
+    client_mqtt.subscribe(ALERT_TOPIC)
+    client_mqtt.subscribe(ACTION_TOPIC)
+
+
+client.on_connect = on_mqtt_connect
 client.on_message = on_mqtt_message
 client.message_callback_add(ACTION_TOPIC, on_user_action)
 
-client.connect(MQTT_HOST, MQTT_PORT, 60)
-
-client.subscribe(ALERT_TOPIC)
-
-client.subscribe(ACTION_TOPIC)
-
+client.reconnect_delay_set(min_delay=1, max_delay=30)
+# connect_async + loop_start: ne pada ako broker jos nije gore, sam se reconnect-uje
+client.connect_async(MQTT_HOST, MQTT_PORT, 60)
 client.loop_start()
 
 # ================= PARSER =================
