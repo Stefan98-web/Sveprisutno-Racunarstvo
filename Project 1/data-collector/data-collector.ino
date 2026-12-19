@@ -145,7 +145,7 @@ void sendOverBT()
 
     char buffer[256];
     snprintf(buffer, sizeof(buffer),
-        "Proximity:%d,AccelX:%.8f,AccelY:%.8f,AccelZ:%.8f,GyroX:%.8f,GyroY:%.8f,GyroZ:%.8f,Button:%d,CreatedAt:%lu",
+        "Proximity:%d,AccelX:%.4f,AccelY:%.4f,AccelZ:%.4f,GyroX:%.4f,GyroY:%.4f,GyroZ:%.4f,Button:%d,CreatedAt:%lu",
         proximity,
         ax, ay, az,
         gx, gy, gz,

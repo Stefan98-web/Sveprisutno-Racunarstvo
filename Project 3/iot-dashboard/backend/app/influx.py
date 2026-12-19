@@ -15,7 +15,7 @@ def get_latest_sensor_data():
 
     query = f"""
     from(bucket: "{bucket}")
-    |> range(start: -10m)
+    |> range(start: -1m)
     |> filter(fn: (r) => r._measurement == "sensor_data")
     |> last()
     """

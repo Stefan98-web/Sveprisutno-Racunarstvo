@@ -1,4 +1,5 @@
 import json
+import time
 import numpy as np # type: ignore
 import os
 import requests # type: ignore
@@ -14,7 +15,24 @@ EI_URL = os.getenv("EI_URL")
 
 WINDOW_SIZE = 40
 THRESHOLD = 0.90
+# Classify every STRIDE new readings instead of on every reading
+# (~20 Hz input / 10 = 2 classifications per second).
+STRIDE = int(os.getenv("ML_STRIDE", "10"))
+# The same alert is not re-published more often than this (seconds).
+ALERT_COOLDOWN = float(os.getenv("ML_ALERT_COOLDOWN", "1.0"))
+STATS_INTERVAL = 10.0
+
 buffer = deque(maxlen=WINDOW_SIZE)
+new_samples = 0
+
+last_alert_label = None
+last_alert_time = 0.0
+
+stats = {"classified": 0, "alerts": 0, "last": None}
+last_stats_time = time.time()
+
+# keep-alive connection to the inference server (no new TCP connection per request)
+session = requests.Session()
 
 client = mqtt.Client()
 
@@ -24,7 +42,7 @@ def classify(window):
     payload = {"features": window.flatten().tolist()}
 
     try:
-        r = requests.post(EI_URL, json=payload, timeout=5)
+        r = session.post(EI_URL, json=payload, timeout=5)
     except requests.RequestException as e:
         print("[ML] inference server unavailable:", e)
         return None
@@ -58,6 +76,8 @@ def on_connect(client, userdata, flags, rc):
 
 
 def on_message(client, userdata, msg):
+    global new_samples, last_alert_label, last_alert_time
+
     # an exception in the callback must not crash the service
     try:
         data = json.loads(msg.payload.decode())
@@ -75,9 +95,11 @@ def on_message(client, userdata, msg):
         return
 
     buffer.append(features)
+    new_samples += 1
 
-    if len(buffer) < WINDOW_SIZE:
+    if len(buffer) < WINDOW_SIZE or new_samples < STRIDE:
         return
+    new_samples = 0
 
     result = classify(np.array(buffer))
     if result is None:
@@ -87,13 +109,36 @@ def on_message(client, userdata, msg):
     if filtered is None:
         return
 
-    print("[ML RAW]", filtered)
+    stats["classified"] += 1
+    stats["last"] = filtered
 
-    if (
-        filtered["movement"] > THRESHOLD or
-        filtered["violent_movement"] > THRESHOLD
-    ):
-        client.publish(OUTPUT_TOPIC, json.dumps(filtered))
+    label = max(("movement", "violent_movement"), key=lambda k: filtered[k])
+    if filtered[label] > THRESHOLD:
+        now = time.time()
+        # publish a new kind of alert immediately, the same one at most once per cooldown
+        if label != last_alert_label or now - last_alert_time >= ALERT_COOLDOWN:
+            client.publish(OUTPUT_TOPIC, json.dumps(filtered))
+            last_alert_label = label
+            last_alert_time = now
+            stats["alerts"] += 1
+            print(f"[ML] ALERT {label} {filtered[label]:.2f}")
+
+    log_stats()
+
+
+def log_stats():
+    """One summary line every STATS_INTERVAL seconds instead of one line per classification."""
+    global last_stats_time
+
+    now = time.time()
+    if now - last_stats_time < STATS_INTERVAL:
+        return
+
+    print(f"[ML] last {now - last_stats_time:.0f}s: {stats['classified']} classifications, "
+          f"{stats['alerts']} alerts, last={stats['last']}")
+    stats["classified"] = 0
+    stats["alerts"] = 0
+    last_stats_time = now
 
 
 client.on_connect = on_connect

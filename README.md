@@ -116,6 +116,6 @@ The dashboard automatically uses the address it was opened from (`window.locatio
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/sensors/latest` | Latest values of all sensors (last 10 min) |
+| `GET` | `/sensors/latest` | Latest values of all sensors (last 1 min) |
 | `POST` | `/action` | Body `{"value": true/false}` – disable/enable the LED reaction to movement |
 | `WS` | `/ws` | Real-time push notifications for ML alerts |

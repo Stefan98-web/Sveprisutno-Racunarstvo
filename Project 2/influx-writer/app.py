@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from datetime import datetime
 
 import paho.mqtt.client as mqtt
@@ -23,6 +24,10 @@ influx = InfluxDBClient(
 )
 
 write_api = influx.write_api()
+
+STATS_INTERVAL = 10.0
+written = 0
+last_stats_time = time.time()
 
 
 def write_to_influx(data: dict):
@@ -51,8 +56,6 @@ def write_to_influx(data: dict):
 
     write_api.write(bucket=INFLUX_BUCKET, org=INFLUX_ORG, record=point)
 
-    print("[INFLUX] written point")
-
 
 # MQTT CALLBACKS
 def on_connect(client, userdata, flags, rc):
@@ -66,12 +69,23 @@ def on_message(client, userdata, msg):
         payload = msg.payload.decode("utf-8")
         data = json.loads(payload)
 
-        print("[MQTT]", data)
-
         write_to_influx(data)
+        log_stats()
 
     except Exception as e:
         print("[ERROR] processing message:", e)
+
+
+def log_stats():
+    """One summary line every STATS_INTERVAL seconds instead of two lines per message."""
+    global written, last_stats_time
+
+    written += 1
+    now = time.time()
+    if now - last_stats_time >= STATS_INTERVAL:
+        print(f"[INFLUX] wrote {written} points in the last {now - last_stats_time:.0f}s")
+        written = 0
+        last_stats_time = now
 
 
 def main():
